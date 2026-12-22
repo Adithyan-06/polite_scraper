@@ -1,0 +1,23 @@
+{
+  "name": "polite_scraper",
+  "version": "1.0.0",
+  "description": "- **Target:** https://books.toscrape.com/ - **Website type:** Public web scraping practice sandbox. - **Purpose:** Learn and demonstrate responsible web scraping. - **Scope:** First 3 catalogue pages only (60 books). - **Data collected:** Book title, product URL, price, availability, rating, description, source page and fetch timestamp.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Adithyan-06/polite_scraper.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/Adithyan-06/polite_scraper/issues"
+  },
+  "homepage": "https://github.com/Adithyan-06/polite_scraper#readme",
+  "dependencies": {
+    "axios": "^1.22.0"
+  }
+}
