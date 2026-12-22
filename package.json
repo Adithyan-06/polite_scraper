@@ -19,6 +19,7 @@
   "homepage": "https://github.com/Adithyan-06/polite_scraper#readme",
   "dependencies": {
     "axios": "^1.22.0",
-    "cheerio": "^1.2.0"
+    "cheerio": "^1.2.0",
+    "zod": "^4.6.7"
   }
 }
