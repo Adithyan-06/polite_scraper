@@ -4,7 +4,8 @@
   "description": "- **Target:** https://books.toscrape.com/ - **Website type:** Public web scraping practice sandbox. - **Purpose:** Learn and demonstrate responsible web scraping. - **Scope:** First 3 catalogue pages only (60 books). - **Data collected:** Book title, product URL, price, availability, rating, description, source page and fetch timestamp.",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "node src/index.js"
   },
   "repository": {
     "type": "git",
