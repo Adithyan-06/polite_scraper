@@ -1,0 +1,16 @@
+{
+  "start_time": "2026-12-22T16:29:09.528Z",
+  "duration_seconds": 1.79,
+  "pages_fetched": 0,
+  "cache_hits": 63,
+  "valid_records": 60,
+  "invalid_records": 0,
+  "failed_pages": 1,
+  "end_time": "2026-12-22T16:29:11.314Z",
+  "failed_page_details": [
+    {
+      "url": "https://books.toscrape.com/catalogue/fake-book-for-testing/index.html",
+      "reason": "HTTP 404 for https://books.toscrape.com/catalogue/fake-book-for-testing/index.html"
+    }
+  ]
+}

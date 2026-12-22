@@ -5,6 +5,8 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
+const bookSchema = require("./schema");
+
 const START_URL = "https://books.toscrape.com/";
 
 const CACHE_DIR = path.join(__dirname, "../cache");
@@ -12,50 +14,105 @@ const OUTPUT_DIR = path.join(__dirname, "../output");
 
 let lastRequestTime = 0;
 
-// Wait before making another real request
+const report = {
+    start_time: new Date().toISOString(),
+    duration_seconds: 0,
+    pages_fetched: 0,
+    cache_hits: 0,
+    valid_records: 0,
+    invalid_records: 0,
+    failed_pages: 0
+};
+
+const failedPages = [];
+
 function delay(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-// Fetch HTML or read it from cache
+// Fetch a page with caching, timeout and one retry
 async function getPage(url, cacheFile) {
     if (fs.existsSync(cacheFile)) {
         const html = fs.readFileSync(cacheFile, "utf-8");
 
+        report.cache_hits++;
+
         console.log(`CACHE HIT: ${url}`);
-        console.log(`Response size: ${Buffer.byteLength(html)} bytes`);
 
         return html;
     }
 
-    const elapsed = Date.now() - lastRequestTime;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+        const elapsed = Date.now() - lastRequestTime;
 
-    if (lastRequestTime > 0 && elapsed < 500) {
-        await delay(500 - elapsed);
+        if (lastRequestTime > 0 && elapsed < 500) {
+            await delay(500 - elapsed);
+        }
+
+        try {
+            const response = await axios.get(url, {
+                timeout: 5000,
+                headers: {
+                    "User-Agent": "AdithyanScraper/1.0"
+                },
+                validateStatus: () => true
+            });
+
+            lastRequestTime = Date.now();
+
+            if (response.status === 200) {
+                const html = response.data;
+
+                fs.writeFileSync(cacheFile, html);
+
+                report.pages_fetched++;
+
+                console.log(`FETCH: ${url}`);
+
+                return html;
+            }
+
+            const error = new Error(
+                `HTTP ${response.status} for ${url}`
+            );
+
+            if (
+                response.status >= 500 &&
+                response.status <= 599 &&
+                attempt === 1
+            ) {
+                console.log("Server error. Retrying once...");
+                await delay(1000);
+                continue;
+            }
+
+            throw error;
+
+        } catch (error) {
+            lastRequestTime = Date.now();
+
+            const isTimeout =
+                error.code === "ECONNABORTED" ||
+                error.code === "ETIMEDOUT";
+
+            const isServerError =
+                error.response &&
+                error.response.status >= 500;
+
+            if (
+                attempt === 1 &&
+                (isTimeout || isServerError)
+            ) {
+                console.log("Temporary failure. Retrying once...");
+                await delay(1000);
+                continue;
+            }
+
+            throw error;
+        }
     }
 
-    const response = await axios.get(url, {
-        timeout: 5000,
-        headers: {
-            "User-Agent": "AdithyanScraper/1.0"
-        },
-        validateStatus: () => true
-    });
-
-    lastRequestTime = Date.now();
-
-    if (response.status !== 200) {
-        throw new Error(`Request failed: ${response.status}`);
-    }
-
-    const html = response.data;
-
-    fs.writeFileSync(cacheFile, html);
-
-    console.log(`FETCH: ${url}`);
-    console.log(`Response size: ${Buffer.byteLength(html)} bytes`);
-
-    return html;
+    throw new Error("Request failed after retry");
 }
 
 // Discover books from the first three catalogue pages
@@ -103,7 +160,7 @@ async function discoverBooks() {
     return books;
 }
 
-// Extract information from an individual book page
+// Extract one book's information
 async function extractBook(bookUrl, sourcePage) {
     const hash = crypto
         .createHash("sha256")
@@ -121,20 +178,18 @@ async function extractBook(bookUrl, sourcePage) {
     const title = $("h1").first().text().trim();
 
     const priceText = $(".product_main .price_color")
-        .first()
-        .text()
-        .trim();
+        .first().text().trim();
 
     const availabilityText = $(".product_main .availability")
-        .first()
-        .text()
-        .trim();
+        .first().text().trim();
 
     const ratingClass = $(".product_main .star-rating")
         .attr("class");
 
     const ratingText = ratingClass
-        ? ratingClass.split(/\s+/).find(value => value !== "star-rating") || null
+        ? ratingClass.split(/\s+/).find(
+            value => value !== "star-rating"
+        ) || null
         : null;
 
     const description = $("#product_description")
@@ -154,40 +209,114 @@ async function extractBook(bookUrl, sourcePage) {
     };
 }
 
-// Main function
+// Convert raw data into clean data
+function normalizeBook(record) {
+    const priceMatch = record.price_text?.match(/[\d,.]+/);
+
+    const price = priceMatch
+        ? Number(priceMatch[0].replace(/,/g, ""))
+        : NaN;
+
+    return {
+        ...record,
+        price_gbp: price
+    };
+}
+
+// Main scraper pipeline
 async function main() {
+    const startTime = Date.now();
+
     fs.mkdirSync(CACHE_DIR, { recursive: true });
     fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 
     const books = await discoverBooks();
 
     const rawRecords = [];
+    const validBooks = [];
+    const invalidBooks = [];
 
+    // Process each book independently
     for (const [bookUrl, sourcePage] of books) {
-        console.log(`\nExtracting: ${bookUrl}`);
+        console.log(`\nProcessing: ${bookUrl}`);
 
-        const record = await extractBook(bookUrl, sourcePage);
+        try {
+            const record = await extractBook(bookUrl, sourcePage);
 
-        rawRecords.push(record);
+            rawRecords.push(record);
+
+            const normalized = normalizeBook(record);
+            const result = bookSchema.safeParse(normalized);
+
+            if (result.success) {
+                validBooks.push(result.data);
+            } else {
+                invalidBooks.push({
+                    record: normalized,
+                    errors: result.error.issues.map(issue => ({
+                        field: issue.path.join("."),
+                        message: issue.message
+                    }))
+                });
+            }
+
+        } catch (error) {
+            console.error(`FAILED: ${bookUrl}`);
+            console.error(error.message);
+
+            failedPages.push({
+                url: bookUrl,
+                reason: error.message
+            });
+        }
     }
 
-    const outputFile = path.join(
-        OUTPUT_DIR,
-        "raw-books.json"
-    );
-
+    // Save raw records
     fs.writeFileSync(
-        outputFile,
+        path.join(OUTPUT_DIR, "raw-books.json"),
         JSON.stringify(rawRecords, null, 2)
     );
 
-    console.log("\n--- First Raw Record ---");
-    console.log(JSON.stringify(rawRecords[0], null, 2));
+    // Save valid records
+    fs.writeFileSync(
+        path.join(OUTPUT_DIR, "books.json"),
+        JSON.stringify(validBooks, null, 2)
+    );
 
-    console.log("\n--- Extraction Summary ---");
-    console.log(`detail_pages=${rawRecords.length}`);
+    // Save validation errors
+    fs.writeFileSync(
+        path.join(OUTPUT_DIR, "errors.json"),
+        JSON.stringify(invalidBooks, null, 2)
+    );
+
+    // Complete report
+    report.duration_seconds = Number(
+        ((Date.now() - startTime) / 1000).toFixed(2)
+    );
+
+    report.valid_records = validBooks.length;
+    report.invalid_records = invalidBooks.length;
+    report.failed_pages = failedPages.length;
+
+    report.end_time = new Date().toISOString();
+    report.failed_page_details = failedPages;
+
+    fs.writeFileSync(
+        path.join(OUTPUT_DIR, "run-report.json"),
+        JSON.stringify(report, null, 2)
+    );
+
+    console.log("\n========== RUN REPORT ==========");
+    console.log(`pages_fetched=${report.pages_fetched}`);
+    console.log(`cache_hits=${report.cache_hits}`);
+    console.log(`valid_records=${report.valid_records}`);
+    console.log(`invalid_records=${report.invalid_records}`);
+    console.log(`failed_pages=${report.failed_pages}`);
+    console.log(`duration_seconds=${report.duration_seconds}`);
+    console.log("================================");
 }
 
 main().catch(error => {
-    console.error("Scraper error:", error.message);
+    console.error("Fatal scraper error:", error.message);
+    process.exitCode = 1;
 });
