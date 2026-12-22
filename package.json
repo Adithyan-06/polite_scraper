@@ -18,6 +18,7 @@
   },
   "homepage": "https://github.com/Adithyan-06/polite_scraper#readme",
   "dependencies": {
-    "axios": "^1.22.0"
+    "axios": "^1.22.0",
+    "cheerio": "^1.2.0"
   }
 }
